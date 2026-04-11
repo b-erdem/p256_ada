@@ -1,0 +1,48 @@
+--  P256.Scalar — Fn arithmetic (mod n, the group order) for P-256
+--
+--  n = FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+--
+--  All operations are constant-time.
+
+package P256.Scalar is
+
+   pragma SPARK_Mode;
+
+   subtype Scalar_Val is Scalar_Value;
+
+   ---------------------------------------------------------------------------
+   --  Core arithmetic (mod n)
+   ---------------------------------------------------------------------------
+
+   procedure Add (A, B : in Scalar_Val; R : out Scalar_Val);
+   procedure Sub (A, B : in Scalar_Val; R : out Scalar_Val);
+   procedure Mul (A, B : in Scalar_Val; R : out Scalar_Val);
+
+   --  Modular inverse via Fermat: a^(n-2) mod n
+   procedure Inv (A : in Scalar_Val; R : out Scalar_Val);
+
+   ---------------------------------------------------------------------------
+   --  Serialization (big-endian 32 bytes)
+   ---------------------------------------------------------------------------
+
+   procedure From_Bytes (B : in Byte_Array_32; R : out Scalar_Val);
+   procedure To_Bytes (A : in Scalar_Val; B : out Byte_Array_32);
+
+   ---------------------------------------------------------------------------
+   --  Comparison
+   ---------------------------------------------------------------------------
+
+   function Is_Zero (A : Scalar_Val) return Boolean;
+   function Equal (A, B : Scalar_Val) return Boolean;
+
+   --  Check if scalar is in valid range [1, n-1]
+   function Is_Valid_Key (A : Scalar_Val) return Boolean;
+
+   ---------------------------------------------------------------------------
+   --  Reduction
+   ---------------------------------------------------------------------------
+
+   --  Reduce mod n (ensure value is in [0, n))
+   procedure Reduce (A : in out Scalar_Val);
+
+end P256.Scalar;

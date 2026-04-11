@@ -1,0 +1,35 @@
+with "p256_ada.gpr";
+
+project Test_P256 is
+
+   for Source_Dirs use ("test");
+   for Object_Dir use "obj/test";
+   for Exec_Dir use "bin";
+   for Main use ("test_p256.adb");
+   for Languages use ("Ada");
+
+   package Compiler is
+      for Switches ("Ada") use
+        ("-g", "-O2", "-gnatwa", "-gnatW8", "-gnatyM120",
+         "-gnat2022");
+   end Compiler;
+
+   package Binder is
+      for Switches ("Ada") use ("-Es");
+   end Binder;
+
+   type SDK_Type is ("macos", "none");
+   SDK : SDK_Type := External ("SDK", "macos");
+
+   package Linker is
+      case SDK is
+         when "macos" =>
+            for Switches ("Ada") use
+              ("-L" & External ("SDK_LIB",
+                 "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib"));
+         when "none" =>
+            for Switches ("Ada") use ();
+      end case;
+   end Linker;
+
+end Test_P256;

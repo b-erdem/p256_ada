@@ -1,0 +1,18 @@
+with "../hmac_ada/hmac_ada.gpr";
+
+library project P256_Ada is
+
+   for Library_Name use "p256_ada";
+   for Library_Kind use "static";
+   for Library_Dir use "lib";
+   for Object_Dir use "obj";
+   for Source_Dirs use ("src");
+   for Languages use ("Ada");
+
+   package Compiler is
+      for Switches ("Ada") use
+        ("-g", "-O2", "-gnatwa", "-gnatW8", "-gnatyM120",
+         "-gnat2022");
+   end Compiler;
+
+end P256_Ada;

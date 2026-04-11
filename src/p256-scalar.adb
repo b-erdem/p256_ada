@@ -1,0 +1,346 @@
+with Interfaces;
+
+package body P256.Scalar is
+
+   pragma SPARK_Mode;
+
+   function W (V : Limb) return DLimb is (DLimb (V));
+
+   ---------------------------------------------------------------------------
+   --  Reduce mod n — constant-time
+   ---------------------------------------------------------------------------
+
+   procedure Reduce (A : in out Scalar_Val) is
+      Borrow : DLimb := 0;
+      Tmp    : Limb_Array;
+      Mask   : Limb;
+   begin
+      for I in Limb_Index loop
+         declare
+            D : constant DLimb := W (A.L (I)) - W (Curve_N (I)) - Borrow;
+         begin
+            Tmp (I) := Limb_From_DLimb_Lo (D);
+            Borrow := DLimb (Limb_From_DLimb_Hi (D) and 1);
+         end;
+      end loop;
+      Mask := 0 - Limb (Borrow and 1);
+      for I in Limb_Index loop
+         A.L (I) := (A.L (I) and Mask) or (Tmp (I) and (not Mask));
+      end loop;
+   end Reduce;
+
+   ---------------------------------------------------------------------------
+   --  Add
+   ---------------------------------------------------------------------------
+
+   procedure Add (A, B : in Scalar_Val; R : out Scalar_Val) is
+      Carry  : DLimb := 0;
+      Borrow : DLimb := 0;
+      Tmp    : Limb_Array;
+      Mask   : Limb;
+   begin
+      for I in Limb_Index loop
+         declare
+            S : constant DLimb := W (A.L (I)) + W (B.L (I)) + Carry;
+         begin
+            R.L (I) := Limb_From_DLimb_Lo (S);
+            Carry := DLimb (Limb_From_DLimb_Hi (S));
+         end;
+      end loop;
+      --  Subtract n from R
+      for I in Limb_Index loop
+         declare
+            D : constant DLimb := W (R.L (I)) - W (Curve_N (I)) - Borrow;
+         begin
+            Tmp (I) := Limb_From_DLimb_Lo (D);
+            Borrow := DLimb (Limb_From_DLimb_Hi (D) and 1);
+         end;
+      end loop;
+      --  Keep R if Borrow > Carry (sum < n), else use Tmp
+      Mask := 0 - Limb ((Borrow - Carry) and 1);
+      for I in Limb_Index loop
+         R.L (I) := (R.L (I) and Mask) or (Tmp (I) and (not Mask));
+      end loop;
+   end Add;
+
+   ---------------------------------------------------------------------------
+   --  Sub
+   ---------------------------------------------------------------------------
+
+   procedure Sub (A, B : in Scalar_Val; R : out Scalar_Val) is
+      Borrow : DLimb := 0;
+      Mask   : Limb;
+      Carry  : DLimb;
+   begin
+      for I in Limb_Index loop
+         declare
+            D : constant DLimb := W (A.L (I)) - W (B.L (I)) - Borrow;
+         begin
+            R.L (I) := Limb_From_DLimb_Lo (D);
+            Borrow := DLimb (Limb_From_DLimb_Hi (D) and 1);
+         end;
+      end loop;
+      Mask := 0 - Limb (Borrow and 1);
+      Carry := 0;
+      for I in Limb_Index loop
+         declare
+            S : constant DLimb :=
+              W (R.L (I)) + W (Curve_N (I) and Mask) + Carry;
+         begin
+            R.L (I) := Limb_From_DLimb_Lo (S);
+            Carry := DLimb (Limb_From_DLimb_Hi (S));
+         end;
+      end loop;
+   end Sub;
+
+   ---------------------------------------------------------------------------
+   --  Schoolbook multiply producing 512-bit wide result, then reduce mod n
+   --  using the relation: 2^256 ≡ R256 (mod n)
+   ---------------------------------------------------------------------------
+
+   procedure Mul (A, B : in Scalar_Val; R : out Scalar_Val) is
+      pragma SPARK_Mode (Off);
+      Wide : Wide_Limb_Array := [others => 0];
+      Acc  : DLimb;
+
+      --  2^256 mod n
+      R256 : constant Limb_Array :=
+        [0 => 16#039C_DAAF#,
+         1 => 16#0C46_353D#,
+         2 => 16#58E8_617B#,
+         3 => 16#4319_0552#,
+         4 => 16#0000_0000#,
+         5 => 16#0000_0000#,
+         6 => 16#FFFF_FFFF#,
+         7 => 16#0000_0000#];
+
+      --  Fold high half into low half using R256
+      procedure Fold_High
+        (W_In  : in     Wide_Limb_Array;
+         W_Out :    out Wide_Limb_Array)
+      is
+         Lo, Hi : Limb_Array;
+         C      : DLimb;
+      begin
+         W_Out := [others => 0];
+         for I in Limb_Index loop
+            Lo (I) := W_In (Wide_Index (I));
+            Hi (I) := W_In (Wide_Index (Natural (I) + 8));
+         end loop;
+
+         --  Multiply Hi * R256
+         for I in Limb_Index loop
+            C := 0;
+            for J in Limb_Index loop
+               declare
+                  Pos : constant Wide_Index :=
+                    Wide_Index (Natural (I) + Natural (J));
+               begin
+                  C := C + W (W_Out (Pos)) + W (Hi (I)) * W (R256 (J));
+                  W_Out (Pos) := Limb_From_DLimb_Lo (C);
+                  C := DLimb (Limb_From_DLimb_Hi (C));
+               end;
+            end loop;
+            W_Out (Wide_Index (Natural (I) + 8)) := Limb_From_DLimb_Lo (C);
+         end loop;
+
+         --  Add Lo
+         C := 0;
+         for I in Limb_Index loop
+            declare
+               S : constant DLimb :=
+                 W (W_Out (Wide_Index (I))) + W (Lo (I)) + C;
+            begin
+               W_Out (Wide_Index (I)) := Limb_From_DLimb_Lo (S);
+               C := DLimb (Limb_From_DLimb_Hi (S));
+            end;
+         end loop;
+         for I in 8 .. 15 loop
+            if C = 0 then
+               exit;
+            end if;
+            declare
+               S : constant DLimb := W (W_Out (Wide_Index (I))) + C;
+            begin
+               W_Out (Wide_Index (I)) := Limb_From_DLimb_Lo (S);
+               C := DLimb (Limb_From_DLimb_Hi (S));
+            end;
+         end loop;
+      end Fold_High;
+
+      W2, W3 : Wide_Limb_Array;
+      Hi_Nonzero : Boolean;
+   begin
+      --  Schoolbook multiply A * B -> Wide (512-bit)
+      for I in Limb_Index loop
+         Acc := 0;
+         for J in Limb_Index loop
+            declare
+               Pos : constant Wide_Index :=
+                 Wide_Index (Natural (I) + Natural (J));
+            begin
+               Acc := Acc + W (Wide (Pos)) + W (A.L (I)) * W (B.L (J));
+               Wide (Pos) := Limb_From_DLimb_Lo (Acc);
+               Acc := DLimb (Limb_From_DLimb_Hi (Acc));
+            end;
+         end loop;
+         Wide (Wide_Index (Natural (I) + 8)) := Limb_From_DLimb_Lo (Acc);
+      end loop;
+
+      --  Fold high half repeatedly until all upper limbs are zero.
+      --  Each fold reduces by ~32 bits, so need up to ~8 iterations.
+      Fold_High (Wide, W2);
+      for Round in 1 .. 10 loop
+         Hi_Nonzero := False;
+         for I in 8 .. 15 loop
+            if W2 (Wide_Index (I)) /= 0 then
+               Hi_Nonzero := True;
+            end if;
+         end loop;
+         exit when not Hi_Nonzero;
+         Fold_High (W2, W3);
+         W2 := W3;
+      end loop;
+
+      for I in Limb_Index loop
+         R.L (I) := W2 (Wide_Index (I));
+      end loop;
+
+      Reduce (R);
+      Reduce (R);
+      Reduce (R);
+   end Mul;
+
+   ---------------------------------------------------------------------------
+   --  Inv — R = A^(n-2) mod n via Fermat's little theorem
+   ---------------------------------------------------------------------------
+
+   procedure Inv (A : in Scalar_Val; R : out Scalar_Val) is
+      pragma SPARK_Mode (Off);
+      N_Minus_2 : constant Limb_Array :=
+        [0 => 16#FC63_254F#,
+         1 => 16#F3B9_CAC2#,
+         2 => 16#A717_9E84#,
+         3 => 16#BCE6_FAAD#,
+         4 => 16#FFFF_FFFF#,
+         5 => 16#FFFF_FFFF#,
+         6 => 16#0000_0000#,
+         7 => 16#FFFF_FFFF#];
+
+      T     : Scalar_Val;
+      Tmp_M : Scalar_Val;
+      Bit   : Limb;
+   begin
+      T := (L => [0 => 1, others => 0]);
+
+      for Bit_Pos in reverse 0 .. 255 loop
+         Mul (T, T, Tmp_M);
+         T := Tmp_M;
+
+         declare
+            Word_Idx : constant Limb_Index :=
+              Limb_Index (Bit_Pos / 32);
+            Bit_Idx  : constant Natural := Bit_Pos mod 32;
+         begin
+            Bit := Limb (Interfaces.Shift_Right
+              (Interfaces.Unsigned_32 (N_Minus_2 (Word_Idx)),
+               Bit_Idx) and 1);
+         end;
+
+         if Bit = 1 then
+            Mul (T, A, Tmp_M);
+            T := Tmp_M;
+         end if;
+      end loop;
+
+      R := T;
+   end Inv;
+
+   ---------------------------------------------------------------------------
+   --  From_Bytes / To_Bytes
+   ---------------------------------------------------------------------------
+
+   procedure From_Bytes (B : in Byte_Array_32; R : out Scalar_Val) is
+   begin
+      for I in Limb_Index loop
+         declare
+            Base : constant Natural := 28 - Natural (I) * 4;
+            B0 : constant Byte_Offset := Byte_Offset (Base);
+            B1 : constant Byte_Offset := Byte_Offset (Base + 1);
+            B2 : constant Byte_Offset := Byte_Offset (Base + 2);
+            B3 : constant Byte_Offset := Byte_Offset (Base + 3);
+         begin
+            R.L (I) := Limb (B (B0)) * 2 ** 24
+                     or Limb (B (B1)) * 2 ** 16
+                     or Limb (B (B2)) * 2 ** 8
+                     or Limb (B (B3));
+         end;
+      end loop;
+   end From_Bytes;
+
+   procedure To_Bytes (A : in Scalar_Val; B : out Byte_Array_32) is
+      T : Scalar_Val := A;
+   begin
+      B := [others => 0];
+      Reduce (T);
+      for I in Limb_Index loop
+         declare
+            Base : constant Natural := 28 - Natural (I) * 4;
+            V    : constant Limb := T.L (I);
+         begin
+            B (Byte_Offset (Base))     :=
+              Byte (Interfaces.Shift_Right
+                (Interfaces.Unsigned_32 (V), 24) and 16#FF#);
+            B (Byte_Offset (Base + 1)) :=
+              Byte (Interfaces.Shift_Right
+                (Interfaces.Unsigned_32 (V), 16) and 16#FF#);
+            B (Byte_Offset (Base + 2)) :=
+              Byte (Interfaces.Shift_Right
+                (Interfaces.Unsigned_32 (V), 8) and 16#FF#);
+            B (Byte_Offset (Base + 3)) :=
+              Byte (Interfaces.Unsigned_32 (V) and 16#FF#);
+         end;
+      end loop;
+   end To_Bytes;
+
+   ---------------------------------------------------------------------------
+   --  Is_Zero / Equal / Is_Valid_Key
+   ---------------------------------------------------------------------------
+
+   function Is_Zero (A : Scalar_Val) return Boolean is
+      Acc : Limb := 0;
+   begin
+      for I in Limb_Index loop
+         Acc := Acc or A.L (I);
+      end loop;
+      return Acc = 0;
+   end Is_Zero;
+
+   function Equal (A, B : Scalar_Val) return Boolean is
+      Diff : Limb := 0;
+   begin
+      for I in Limb_Index loop
+         Diff := Diff or (A.L (I) xor B.L (I));
+      end loop;
+      return Diff = 0;
+   end Equal;
+
+   function Is_Valid_Key (A : Scalar_Val) return Boolean is
+      All_Zero : Boolean;
+      Borrow   : DLimb := 0;
+   begin
+      All_Zero := Is_Zero (A);
+      if All_Zero then
+         return False;
+      end if;
+      for I in Limb_Index loop
+         declare
+            D : constant DLimb := W (A.L (I)) - W (Curve_N (I)) - Borrow;
+         begin
+            Borrow := DLimb (Limb_From_DLimb_Hi (D) and 1);
+         end;
+      end loop;
+      return Borrow = 1;
+   end Is_Valid_Key;
+
+end P256.Scalar;

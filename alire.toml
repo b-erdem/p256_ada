@@ -1,0 +1,15 @@
+name = "p256_ada"
+description = "NIST P-256 / ECDSA (ES256) library for Ada with SPARK flow analysis"
+version = "0.1.0"
+
+authors = ["Baris Erdem"]
+maintainers = ["Baris Erdem <baris@erdem.dev>"]
+maintainers-logins = ["b-erdem"]
+licenses = "Apache-2.0"
+tags = ["p256", "ecdsa", "es256", "cryptography", "spark", "nist", "secp256r1"]
+
+[[depends-on]]
+hmac_ada = "*"
+
+[[pins]]
+hmac_ada = { path = "../hmac_ada" }
