@@ -277,8 +277,9 @@ begin
       Valid : Boolean;
       Expected_R : constant P256.Byte_Array_32 := Hex_To_Bytes_32
         ("EFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF3716");
+      --  Low-S normalized: n - original_s (since original > n/2)
       Expected_S : constant P256.Byte_Array_32 := Hex_To_Bytes_32
-        ("F7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843ACDA8");
+        ("0834E36AD29A83BF2BC9385E491D6099C8FDF9D1ED67AA7EA5F51F93782857A9");
    begin
       P256.ECDSA.Sign (Sig, Msg, SK_Bytes, Valid);
       Check ("ECDSA: sign valid", Valid);
@@ -366,6 +367,155 @@ begin
             P256.ECDSA.Verify (Verify_OK, Sig, Msg, PK2);
             Check ("ECDSA: wrong key rejected", not Verify_OK);
          end if;
+      end if;
+   end;
+
+   --  ============================================================
+   --  Additional test cases for edge cases and coverage
+   --  ============================================================
+
+   Put_Line ("");
+   Put_Line ("--- Edge Cases ---");
+
+   --  Test: identity point operations
+   declare
+      G_Jac : P256.Jacobian_Point;
+      Id    : P256.Jacobian_Point := P256.Point.Identity;
+      R1, R2, R3 : P256.Jacobian_Point;
+   begin
+      P256.Point.From_Affine (P256.Generator, G_Jac);
+
+      --  Identity + G = G
+      P256.Point.Add_Points (Id, G_Jac, R1);
+      declare
+         A1, AG : P256.Affine_Point;
+      begin
+         P256.Point.To_Affine (R1, A1);
+         P256.Point.To_Affine (G_Jac, AG);
+         Check ("Point: Identity + G = G",
+           P256.Field.Equal (A1.X, AG.X)
+           and then P256.Field.Equal (A1.Y, AG.Y));
+      end;
+
+      --  G + Identity = G
+      P256.Point.Add_Points (G_Jac, Id, R2);
+      declare
+         A2, AG : P256.Affine_Point;
+      begin
+         P256.Point.To_Affine (R2, A2);
+         P256.Point.To_Affine (G_Jac, AG);
+         Check ("Point: G + Identity = G",
+           P256.Field.Equal (A2.X, AG.X)
+           and then P256.Field.Equal (A2.Y, AG.Y));
+      end;
+
+      --  Double Identity = Identity
+      P256.Point.Double_Point (Id, R3);
+      Check ("Point: 2 * Identity = Identity",
+        P256.Point.Is_Identity (R3));
+   end;
+
+   --  Test: P + (-P) = Identity
+   declare
+      G_Jac  : P256.Jacobian_Point;
+      Neg_G  : P256.Jacobian_Point;
+      R      : P256.Jacobian_Point;
+   begin
+      P256.Point.From_Affine (P256.Generator, G_Jac);
+      --  -G has same X, negated Y, same Z
+      Neg_G := G_Jac;
+      P256.Field.Negate (G_Jac.Y, Neg_G.Y);
+      P256.Point.Add_Points (G_Jac, Neg_G, R);
+      Check ("Point: G + (-G) = Identity",
+        P256.Point.Is_Identity (R));
+   end;
+
+   --  Test: n*G = Identity (fundamental group property)
+   declare
+      R : P256.Jacobian_Point;
+      N_Scalar : P256.Scalar_Value;
+   begin
+      --  n as scalar (will reduce to 0 mod n)
+      N_Scalar := (L => P256.Curve_N);
+      P256.Point.Base_Mult (N_Scalar, R);
+      Check ("Point: n * G = Identity",
+        P256.Point.Is_Identity (R));
+   end;
+
+   --  Test: scalar arithmetic
+   declare
+      A, B, R, R2 : P256.Scalar_Value;
+   begin
+      --  1 + 0 = 1
+      A := (L => [0 => 1, others => 0]);
+      B := P256.Scalar_Zero;
+      P256.Scalar.Add (A, B, R);
+      Check ("Scalar: 1 + 0 = 1", P256.Scalar.Equal (R, A));
+
+      --  1 - 1 = 0
+      P256.Scalar.Sub (A, A, R);
+      Check ("Scalar: 1 - 1 = 0", P256.Scalar.Is_Zero (R));
+
+      --  1 * 1 = 1
+      P256.Scalar.Mul (A, A, R);
+      Check ("Scalar: 1 * 1 = 1", P256.Scalar.Equal (R, A));
+
+      --  inv(1) = 1
+      P256.Scalar.Inv (A, R);
+      Check ("Scalar: inv(1) = 1", P256.Scalar.Equal (R, A));
+
+      --  a * inv(a) = 1 for a = 7
+      A := (L => [0 => 7, others => 0]);
+      P256.Scalar.Inv (A, B);
+      P256.Scalar.Mul (A, B, R);
+      R2 := (L => [0 => 1, others => 0]);
+      Check ("Scalar: 7 * inv(7) = 1", P256.Scalar.Equal (R, R2));
+   end;
+
+   --  Test: Is_Valid_Key edge cases
+   declare
+      Zero_Key : constant P256.Scalar_Value := P256.Scalar_Zero;
+   begin
+      Check ("Scalar: zero is not valid key",
+        not P256.Scalar.Is_Valid_Key (Zero_Key));
+   end;
+
+   --  Test: field negate
+   declare
+      A, R, R2 : P256.Field_Element;
+   begin
+      A := P256.Generator_X;
+      P256.Field.Negate (A, R);
+      P256.Field.Add (A, R, R2);
+      Check ("Field: a + (-a) = 0", P256.Field.Is_Zero (R2));
+   end;
+
+   --  Test: keypair with zero key fails
+   declare
+      SK : constant P256.Byte_Array_32 := [others => 0];
+      PK : P256.Byte_Array_64;
+      V  : Boolean;
+   begin
+      P256.ECDSA.Keypair (SK, PK, V);
+      Check ("ECDSA: zero private key rejected", not V);
+   end;
+
+   --  Test: verify with invalid signature (r=0) fails
+   declare
+      PK  : P256.Byte_Array_64;
+      Sig : P256.Byte_Array_64 := [others => 0];
+      R   : Boolean;
+      SK  : constant P256.Byte_Array_32 := Hex_To_Bytes_32
+        ("C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721");
+      V   : Boolean;
+      Msg : constant Ada.Streams.Stream_Element_Array (0 .. 3) :=
+        [Character'Pos ('t'), Character'Pos ('e'),
+         Character'Pos ('s'), Character'Pos ('t')];
+   begin
+      P256.ECDSA.Keypair (SK, PK, V);
+      if V then
+         P256.ECDSA.Verify (R, Sig, Msg, PK);
+         Check ("ECDSA: zero signature rejected", not R);
       end if;
    end;
 

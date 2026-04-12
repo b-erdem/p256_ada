@@ -38,8 +38,24 @@ package body P256.Point is
       Alpha   : Field_Element;
       T1, T2, T3, Tmp : Field_Element;
       P_Is_Id : Limb;
+      Acc     : Limb := 0;
+      D       : Limb;
    begin
-      P_Is_Id := (if Field.Is_Zero (P.Z) then 1 else 0);
+      --  Constant-time Is_Zero for P.Z (no branch)
+      for I in Limb_Index loop
+         Acc := Acc or P.Z.L (I);
+      end loop;
+      D := Acc or Limb (Interfaces.Shift_Right
+        (Interfaces.Unsigned_32 (Acc), 16));
+      D := D or Limb (Interfaces.Shift_Right
+        (Interfaces.Unsigned_32 (D), 8));
+      D := D or Limb (Interfaces.Shift_Right
+        (Interfaces.Unsigned_32 (D), 4));
+      D := D or Limb (Interfaces.Shift_Right
+        (Interfaces.Unsigned_32 (D), 2));
+      D := D or Limb (Interfaces.Shift_Right
+        (Interfaces.Unsigned_32 (D), 1));
+      P_Is_Id := 1 - (D and 1);
 
       --  delta = Z1^2
       Field.Sqr (P.Z, Delta_V);
@@ -121,15 +137,38 @@ package body P256.Point is
       T1, T2, Tmp : Field_Element;
       Res_Add  : Jacobian_Point;
       Res_Dbl  : Jacobian_Point;
-      H_Zero   : Boolean;
-      RR_Zero  : Boolean;
       P_Is_Id  : Limb;
       Q_Is_Id  : Limb;
+      H_Is_Z   : Limb;
+      RR_Is_Z  : Limb;
       Eq_Mask  : Limb;
       Neg_Mask : Limb;
+
+      --  Constant-time Is_Zero returning Limb (1 if zero, 0 otherwise)
+      function Is_Zero_Limb (A : Field_Element) return Limb is
+         Acc : Limb := 0;
+         D   : Limb;
+      begin
+         for I in Limb_Index loop
+            Acc := Acc or A.L (I);
+         end loop;
+         --  Acc = 0 iff all limbs are zero
+         --  Convert: spread any set bit, isolate bit 0, invert
+         D := Acc or Limb (Interfaces.Shift_Right
+           (Interfaces.Unsigned_32 (Acc), 16));
+         D := D or Limb (Interfaces.Shift_Right
+           (Interfaces.Unsigned_32 (D), 8));
+         D := D or Limb (Interfaces.Shift_Right
+           (Interfaces.Unsigned_32 (D), 4));
+         D := D or Limb (Interfaces.Shift_Right
+           (Interfaces.Unsigned_32 (D), 2));
+         D := D or Limb (Interfaces.Shift_Right
+           (Interfaces.Unsigned_32 (D), 1));
+         return 1 - (D and 1);  -- 1 if zero, 0 if nonzero
+      end Is_Zero_Limb;
    begin
-      P_Is_Id := (if Field.Is_Zero (P.Z) then 1 else 0);
-      Q_Is_Id := (if Field.Is_Zero (Q.Z) then 1 else 0);
+      P_Is_Id := Is_Zero_Limb (P.Z);
+      Q_Is_Id := Is_Zero_Limb (Q.Z);
 
       Field.Sqr (P.Z, Z1Z1);
       Field.Sqr (Q.Z, Z2Z2);
@@ -143,8 +182,8 @@ package body P256.Point is
       Field.Sub (U2, U1, H);
       Field.Sub (S2, S1, RR);
 
-      H_Zero  := Field.Is_Zero (H);
-      RR_Zero := Field.Is_Zero (RR);
+      H_Is_Z  := Is_Zero_Limb (H);
+      RR_Is_Z := Is_Zero_Limb (RR);
 
       Field.Add (RR, RR, Tmp);
       RR := Tmp;
@@ -184,14 +223,14 @@ package body P256.Point is
       --  Compute doubling result for the P=Q case
       Double_Point (P, Res_Dbl);
 
-      --  Constant-time selection:
-      --  If H=0 and RR=0 then P=Q, use Res_Dbl
-      --  If H=0 and RR/=0 then P=-Q, use Identity
+      --  Constant-time selection using arithmetic masks (no branches):
+      --  H=0 and RR=0 => P=Q, use Res_Dbl
+      --  H=0 and RR/=0 => P=-Q, use Identity
       --  Otherwise use Res_Add
       R := Res_Add;
 
-      Eq_Mask  := (if H_Zero and RR_Zero then 1 else 0);
-      Neg_Mask := (if H_Zero and not RR_Zero then 1 else 0);
+      Eq_Mask  := H_Is_Z and RR_Is_Z;
+      Neg_Mask := H_Is_Z and (1 - RR_Is_Z);
 
       Field.CT_Move (R.X, Res_Dbl.X, Eq_Mask);
       Field.CT_Move (R.Y, Res_Dbl.Y, Eq_Mask);
@@ -365,22 +404,27 @@ package body P256.Point is
 
    procedure To_Affine
      (P : in Jacobian_Point; R : out Affine_Point)
+   with SPARK_Mode => Off
    is
-      Z_Inv  : Field_Element;
-      Z_Inv2 : Field_Element;
-      Z_Inv3 : Field_Element;
+      Z_Inv   : Field_Element;
+      Z_Inv2  : Field_Element;
+      Z_Inv3  : Field_Element;
+      P_Is_Id : Limb;
    begin
-      if Is_Identity (P) then
-         R := (X => Field_Zero, Y => Field_Zero);
-         return;
-      end if;
+      P_Is_Id := (if Field.Is_Zero (P.Z) then 1 else 0);
 
+      --  Always compute the inverse (Inv(0) produces garbage, but
+      --  we overwrite with zeros via CT_Move if P was identity)
       Field.Inv (P.Z, Z_Inv);
-      Field.Sqr (Z_Inv, Z_Inv2);       -- Z^(-2)
-      Field.Mul (Z_Inv, Z_Inv2, Z_Inv3); -- Z^(-3)
+      Field.Sqr (Z_Inv, Z_Inv2);
+      Field.Mul (Z_Inv, Z_Inv2, Z_Inv3);
 
-      Field.Mul (P.X, Z_Inv2, R.X);    -- x = X * Z^(-2)
-      Field.Mul (P.Y, Z_Inv3, R.Y);    -- y = Y * Z^(-3)
+      Field.Mul (P.X, Z_Inv2, R.X);
+      Field.Mul (P.Y, Z_Inv3, R.Y);
+
+      --  Constant-time: if P was identity, overwrite with (0, 0)
+      Field.CT_Move (R.X, Field_Zero, P_Is_Id);
+      Field.CT_Move (R.Y, Field_Zero, P_Is_Id);
    end To_Affine;
 
    ---------------------------------------------------------------------------

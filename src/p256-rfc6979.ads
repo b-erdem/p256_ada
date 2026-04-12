@@ -24,6 +24,12 @@ package P256.RFC6979 is
      (State : in out DRBG_State;
       K     : out Scalar_Value);
 
+   --  Update DRBG state per RFC 6979 step h.3 (K = HMAC(K, V||0x00),
+   --  V = HMAC(K, V)). Call before Next_K when retrying after the
+   --  application rejects a valid-range k (e.g., r=0 or s=0).
+   procedure Update
+     (State : in out DRBG_State);
+
    --  Legacy one-shot interface: initialize and return the first valid k.
    procedure Generate_K
      (Private_Key : in  Byte_Array_32;

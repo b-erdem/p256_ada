@@ -80,7 +80,6 @@ package body P256.ECDSA is
       S_Sc      : Scalar_Value;
       Tmp       : Scalar_Value;
       Tmp2      : Scalar_Value;
-      H_Sc      : Scalar_Value;
       Hash_Red  : Byte_Array_32;
       DRBG      : P256.RFC6979.DRBG_State;
       Max_Tries : constant := 256;
@@ -93,13 +92,10 @@ package body P256.ECDSA is
          return;
       end if;
 
+      --  bits2octets: reduce hash mod n for both z and DRBG init
       P256.Scalar.From_Bytes (Hash, Z);
       P256.Scalar.Reduce (Z);
-
-      --  bits2octets: reduce hash mod n for RFC 6979 DRBG init
-      P256.Scalar.From_Bytes (Hash, H_Sc);
-      P256.Scalar.Reduce (H_Sc);
-      P256.Scalar.To_Bytes (H_Sc, Hash_Red);
+      P256.Scalar.To_Bytes (Z, Hash_Red);
 
       P256.RFC6979.Initialize (DRBG, SK, Hash_Red);
 
@@ -120,19 +116,75 @@ package body P256.ECDSA is
             P256.Scalar.Mul (K_Inv, Tmp2, S_Sc);
 
             if not P256.Scalar.Is_Zero (S_Sc) then
+               --  Low-S normalization: if S > n/2, replace with n - S
+               --  to prevent signature malleability
                declare
-                  R_Out, S_Out : Byte_Array_32;
+                  R_Out, S_Out  : Byte_Array_32;
+                  S_Neg         : Scalar_Value;
+                  S_Bytes       : Byte_Array_32;
+                  Neg_Bytes     : Byte_Array_32;
+                  High_S        : Limb;
+                  Borrow        : DLimb := 0;
                begin
+                  --  Compute n - S
+                  P256.Scalar.Sub (Scalar_Zero, S_Sc, S_Neg);
+                  --  Compare S vs n-S by comparing their byte representations.
+                  --  S > n/2 iff S > n-S, i.e., the big-endian S > big-endian (n-S).
+                  P256.Scalar.To_Bytes (S_Sc, S_Bytes);
+                  P256.Scalar.To_Bytes (S_Neg, Neg_Bytes);
+                  --  Constant-time: if S_Bytes > Neg_Bytes, use S_Neg
+                  --  Compare most-significant byte first; High_S=1 if S > n/2
+                  High_S := 0;
+                  declare
+                     GT : Limb := 0;
+                     LT : Limb := 0;
+                     S_B, N_B : Limb;
+                  begin
+                     for J in Byte_Offset range 0 .. 31 loop
+                        S_B := Limb (S_Bytes (J));
+                        N_B := Limb (Neg_Bytes (J));
+                        --  GT set if S > N-S (and no prior LT)
+                        GT := GT or ((1 - LT) and (
+                          Limb (Interfaces.Shift_Right (
+                            Interfaces.Unsigned_32 (N_B - S_B), 31) and 1)));
+                        LT := LT or ((1 - GT) and (
+                          Limb (Interfaces.Shift_Right (
+                            Interfaces.Unsigned_32 (S_B - N_B), 31) and 1)));
+                     end loop;
+                     High_S := GT;
+                  end;
+                  --  CT select: use S_Neg if High_S = 1
+                  for I in Limb_Index loop
+                     declare
+                        Mask : constant Limb := 0 - High_S;
+                     begin
+                        S_Sc.L (I) := S_Sc.L (I) xor
+                          (Mask and (S_Sc.L (I) xor S_Neg.L (I)));
+                     end;
+                  end loop;
+
                   P256.Scalar.To_Bytes (R_Sc, R_Out);
                   P256.Scalar.To_Bytes (S_Sc, S_Out);
                   Sig (0 .. 31) := R_Out;
                   Sig (32 .. 63) := S_Out;
                end;
                Valid := True;
+               --  Zeroize secret material before returning
+               D := Scalar_Zero;
+               K := Scalar_Zero;
+               K_Inv := Scalar_Zero;
                return;
             end if;
          end if;
+
+         --  RFC 6979 step h.3: update DRBG state before retrying
+         P256.RFC6979.Update (DRBG);
       end loop;
+
+      --  Zeroize secret material on exhaustion
+      D := Scalar_Zero;
+      K := Scalar_Zero;
+      K_Inv := Scalar_Zero;
    end Sign_Prehash;
 
    ---------------------------------------------------------------------------

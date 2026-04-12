@@ -1,3 +1,4 @@
+with Ada.Unchecked_Conversion;
 with Interfaces;
 
 package body P256.Field is
@@ -229,16 +230,32 @@ package body P256.Field is
       Acc_Add (7, C (13), -1);
 
       --  Propagate carries: each limb should end up in [0, 2^32)
-      --  Use floor division for carry (not truncation toward zero)
+      --  Use arithmetic shift right for constant-time floor division
       Carry := 0;
       for I in 0 .. 7 loop
          A (I) := A (I) + Carry;
-         if A (I) >= 0 then
-            Carry := A (I) / I64 (2 ** 32);
-         else
-            --  Floor division: for negative, -((-x-1)/m + 1) = floor(x/m)
-            Carry := -((-A (I) - 1) / I64 (2 ** 32) + 1);
-         end if;
+         --  Constant-time floor division by 2^32 via arithmetic shift.
+         --  Use Unchecked_Conversion to treat the bits as unsigned,
+         --  shift, then convert back. The sign extension mask avoids
+         --  any branch on the sign of A(I).
+         declare
+            function I64_To_U64 is new Ada.Unchecked_Conversion
+              (Interfaces.Integer_64, Interfaces.Unsigned_64);
+            function U64_To_I64 is new Ada.Unchecked_Conversion
+              (Interfaces.Unsigned_64, Interfaces.Integer_64);
+            U : constant Interfaces.Unsigned_64 :=
+              I64_To_U64 (Interfaces.Integer_64 (A (I)));
+            --  Logical shift right by 32, then sign-extend the top 32 bits
+            Lo32    : constant Interfaces.Unsigned_64 :=
+              Interfaces.Shift_Right (U, 32);
+            Sign_Ext : constant Interfaces.Unsigned_64 :=
+              0 - Interfaces.Shift_Right (U, 63);
+            --  Sign_Ext is 0 for positive, 0xFFFFFFFFFFFFFFFF for negative
+            Shifted  : constant Interfaces.Unsigned_64 :=
+              Lo32 or (Sign_Ext and 16#FFFF_FFFF_0000_0000#);
+         begin
+            Carry := I64 (U64_To_I64 (Shifted));
+         end;
          A (I) := A (I) - Carry * I64 (2 ** 32);
       end loop;
 
@@ -255,20 +272,31 @@ package body P256.Field is
             5 => 16#FFFF_FFFF#, 6 => 16#FFFF_FFFE#,
             7 => 0];
       begin
-         --  Fold carry into limbs using R256; repeat until Carry = 0
+         --  Fold carry into limbs using R256. Always execute fixed
+         --  iteration count for constant-time behavior.
          for Round in 1 .. 3 loop
-            exit when Carry = 0;
             for I in 0 .. 7 loop
                A (I) := A (I) + Carry * R256 (I);
             end loop;
             Carry := 0;
             for I in 0 .. 7 loop
                A (I) := A (I) + Carry;
-               if A (I) >= 0 then
-                  Carry := A (I) / I64 (2 ** 32);
-               else
-                  Carry := -((-A (I) - 1) / I64 (2 ** 32) + 1);
-               end if;
+               declare
+                  function I64_To_U64 is new Ada.Unchecked_Conversion
+                    (Interfaces.Integer_64, Interfaces.Unsigned_64);
+                  function U64_To_I64 is new Ada.Unchecked_Conversion
+                    (Interfaces.Unsigned_64, Interfaces.Integer_64);
+                  U : constant Interfaces.Unsigned_64 :=
+                    I64_To_U64 (Interfaces.Integer_64 (A (I)));
+                  Lo32    : constant Interfaces.Unsigned_64 :=
+                    Interfaces.Shift_Right (U, 32);
+                  Sign_Ext : constant Interfaces.Unsigned_64 :=
+                    0 - Interfaces.Shift_Right (U, 63);
+                  Shifted  : constant Interfaces.Unsigned_64 :=
+                    Lo32 or (Sign_Ext and 16#FFFF_FFFF_0000_0000#);
+               begin
+                  Carry := I64 (U64_To_I64 (Shifted));
+               end;
                A (I) := A (I) - Carry * I64 (2 ** 32);
             end loop;
          end loop;
@@ -442,6 +470,8 @@ package body P256.Field is
                      or Limb (B (B3));
          end;
       end loop;
+      --  Ensure result is in [0, p) for correct Equal/Is_Zero behavior
+      Reduce (R);
    end From_Bytes;
 
    ---------------------------------------------------------------------------

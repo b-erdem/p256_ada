@@ -26,7 +26,9 @@ package P256.Field is
    procedure Sqr (A : in Field_Element; R : out Field_Element);
 
    --  A^(-1) mod p via Fermat's little theorem: a^(p-2)
-   procedure Inv (A : in Field_Element; R : out Field_Element);
+   --  Precondition: A must be non-zero (inverse of zero is undefined)
+   procedure Inv (A : in Field_Element; R : out Field_Element)
+   with Pre => not Is_Zero (A);
 
    --  Negate: R = p - A mod p  (if A=0 then R=0)
    procedure Negate (A : in Field_Element; R : out Field_Element);

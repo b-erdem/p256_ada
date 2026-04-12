@@ -109,6 +109,31 @@ package body P256.RFC6979 is
    end Next_K;
 
    ---------------------------------------------------------------------------
+   --  Update — RFC 6979 step h.3
+   ---------------------------------------------------------------------------
+
+   procedure Update
+     (State : in out DRBG_State)
+   is
+      Digest : HMAC_SHA256.HMAC_Digest;
+      Buf_33 : SEA (0 .. 32) := [others => 0];
+   begin
+      Buf_33 (0 .. 31) := State.V;
+      Buf_33 (32)      := 16#00#;
+      HMAC_SHA256.Compute
+        (Key     => State.K_Mac,
+         Message => Buf_33,
+         Digest  => Digest);
+      State.K_Mac := SEA (Digest);
+
+      HMAC_SHA256.Compute
+        (Key     => State.K_Mac,
+         Message => State.V,
+         Digest  => Digest);
+      State.V := SEA (Digest);
+   end Update;
+
+   ---------------------------------------------------------------------------
    --  Generate_K — legacy one-shot interface
    --  Applies bits2octets: reduces hash mod n before feeding to DRBG.
    ---------------------------------------------------------------------------

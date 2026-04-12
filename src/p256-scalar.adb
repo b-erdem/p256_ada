@@ -156,9 +156,6 @@ package body P256.Scalar is
             end;
          end loop;
          for I in 8 .. 15 loop
-            if C = 0 then
-               exit;
-            end if;
             declare
                S : constant DLimb := W (W_Out (Wide_Index (I))) + C;
             begin
@@ -169,7 +166,6 @@ package body P256.Scalar is
       end Fold_High;
 
       W2, W3 : Wide_Limb_Array;
-      Hi_Nonzero : Boolean;
    begin
       --  Schoolbook multiply A * B -> Wide (512-bit)
       for I in Limb_Index loop
@@ -187,17 +183,10 @@ package body P256.Scalar is
          Wide (Wide_Index (Natural (I) + 8)) := Limb_From_DLimb_Lo (Acc);
       end loop;
 
-      --  Fold high half repeatedly until all upper limbs are zero.
-      --  Each fold reduces by ~32 bits, so need up to ~8 iterations.
+      --  Fold high half repeatedly. Always execute fixed iteration count
+      --  for constant-time behavior. Each fold reduces by ~32 bits.
       Fold_High (Wide, W2);
       for Round in 1 .. 10 loop
-         Hi_Nonzero := False;
-         for I in 8 .. 15 loop
-            if W2 (Wide_Index (I)) /= 0 then
-               Hi_Nonzero := True;
-            end if;
-         end loop;
-         exit when not Hi_Nonzero;
          Fold_High (W2, W3);
          W2 := W3;
       end loop;
@@ -227,9 +216,11 @@ package body P256.Scalar is
          6 => 16#0000_0000#,
          7 => 16#FFFF_FFFF#];
 
-      T     : Scalar_Val;
-      Tmp_M : Scalar_Val;
-      Bit   : Limb;
+      T      : Scalar_Val;
+      Tmp_M  : Scalar_Val;
+      Tmp_CT : Scalar_Val;
+      Bit    : Limb;
+      Mask   : Limb;
    begin
       T := (L => [0 => 1, others => 0]);
 
@@ -247,10 +238,12 @@ package body P256.Scalar is
                Bit_Idx) and 1);
          end;
 
-         if Bit = 1 then
-            Mul (T, A, Tmp_M);
-            T := Tmp_M;
-         end if;
+         --  Always compute the multiply, then CT_Move the result
+         Mul (T, A, Tmp_CT);
+         Mask := 0 - Bit;
+         for I in Limb_Index loop
+            T.L (I) := T.L (I) xor (Mask and (T.L (I) xor Tmp_CT.L (I)));
+         end loop;
       end loop;
 
       R := T;
@@ -326,13 +319,14 @@ package body P256.Scalar is
    end Equal;
 
    function Is_Valid_Key (A : Scalar_Val) return Boolean is
-      All_Zero : Boolean;
-      Borrow   : DLimb := 0;
+      Acc    : Limb := 0;
+      Borrow : DLimb := 0;
    begin
-      All_Zero := Is_Zero (A);
-      if All_Zero then
-         return False;
-      end if;
+      --  Check non-zero (constant-time)
+      for I in Limb_Index loop
+         Acc := Acc or A.L (I);
+      end loop;
+      --  Check < n (constant-time subtraction)
       for I in Limb_Index loop
          declare
             D : constant DLimb := W (A.L (I)) - W (Curve_N (I)) - Borrow;
@@ -340,7 +334,8 @@ package body P256.Scalar is
             Borrow := DLimb (Limb_From_DLimb_Hi (D) and 1);
          end;
       end loop;
-      return Borrow = 1;
+      --  Valid if non-zero AND < n (Borrow = 1 means A < n)
+      return Acc /= 0 and then Borrow = 1;
    end Is_Valid_Key;
 
 end P256.Scalar;

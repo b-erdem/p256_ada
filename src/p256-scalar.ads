@@ -19,7 +19,9 @@ package P256.Scalar is
    procedure Mul (A, B : in Scalar_Val; R : out Scalar_Val);
 
    --  Modular inverse via Fermat: a^(n-2) mod n
-   procedure Inv (A : in Scalar_Val; R : out Scalar_Val);
+   --  Precondition: A must be non-zero (inverse of zero is undefined)
+   procedure Inv (A : in Scalar_Val; R : out Scalar_Val)
+   with Pre => not Is_Zero (A);
 
    ---------------------------------------------------------------------------
    --  Serialization (big-endian 32 bytes)
