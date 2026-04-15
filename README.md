@@ -98,7 +98,7 @@ src/
   p256-rfc6979.ads/adb -- RFC 6979 deterministic nonce generation
   p256-ecdsa.ads/adb   -- ECDSA sign/verify
 test/
-  test_p256.adb        -- 22 tests
+  test_p256.adb        -- 36 tests
 ```
 
 ## SPARK Analysis Boundary

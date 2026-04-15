@@ -1,6 +1,6 @@
 with Ada.Command_Line;
 with Ada.Text_IO;
-with Ada.Streams;
+with System.Storage_Elements;
 with Interfaces;
 with P256;
 with P256.Field;
@@ -11,9 +11,9 @@ with P256.ECDSA;
 procedure Test_P256 is
 
    use Ada.Text_IO;
-   use type Ada.Streams.Stream_Element;
-   use type Ada.Streams.Stream_Element_Array;
-   use type Ada.Streams.Stream_Element_Offset;
+   use type System.Storage_Elements.Storage_Element;
+   use type System.Storage_Elements.Storage_Array;
+   use type System.Storage_Elements.Storage_Offset;
    use type Interfaces.Unsigned_8;
    use type P256.Limb;
 
@@ -33,7 +33,7 @@ procedure Test_P256 is
    function Hex_To_Bytes_32 (Hex : String) return P256.Byte_Array_32 is
       R : P256.Byte_Array_32 := [others => 0];
 
-      function Hex_Digit (C : Character) return Ada.Streams.Stream_Element is
+      function Hex_Digit (C : Character) return System.Storage_Elements.Storage_Element is
       begin
          case C is
             when '0' .. '9' =>
@@ -50,18 +50,18 @@ procedure Test_P256 is
    begin
       for I in 0 .. 31 loop
          declare
-            Hi : constant Ada.Streams.Stream_Element :=
+            Hi : constant System.Storage_Elements.Storage_Element :=
               Hex_Digit (Hex (Hex'First + I * 2));
-            Lo : constant Ada.Streams.Stream_Element :=
+            Lo : constant System.Storage_Elements.Storage_Element :=
               Hex_Digit (Hex (Hex'First + I * 2 + 1));
          begin
-            R (Ada.Streams.Stream_Element_Offset (I)) := Hi * 16 + Lo;
+            R (System.Storage_Elements.Storage_Offset (I)) := Hi * 16 + Lo;
          end;
       end loop;
       return R;
    end Hex_To_Bytes_32;
 
-   function Bytes_To_Hex (B : Ada.Streams.Stream_Element_Array) return String
+   function Bytes_To_Hex (B : System.Storage_Elements.Storage_Array) return String
    is
       Hex_Chars : constant String := "0123456789abcdef";
       R : String (1 .. Natural (B'Length) * 2);
@@ -270,7 +270,7 @@ begin
    declare
       SK_Bytes : constant P256.Byte_Array_32 := Hex_To_Bytes_32
         ("C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721");
-      Msg : constant Ada.Streams.Stream_Element_Array (0 .. 5) :=
+      Msg : constant System.Storage_Elements.Storage_Array (0 .. 5) :=
         [Character'Pos ('s'), Character'Pos ('a'), Character'Pos ('m'),
          Character'Pos ('p'), Character'Pos ('l'), Character'Pos ('e')];
       Sig   : P256.Byte_Array_64;
@@ -306,7 +306,7 @@ begin
       PK    : P256.Byte_Array_64;
       Sig   : P256.Byte_Array_64;
       Valid : Boolean;
-      Msg   : constant Ada.Streams.Stream_Element_Array (0 .. 5) :=
+      Msg   : constant System.Storage_Elements.Storage_Array (0 .. 5) :=
         [Character'Pos ('s'), Character'Pos ('a'), Character'Pos ('m'),
          Character'Pos ('p'), Character'Pos ('l'), Character'Pos ('e')];
       Verify_OK : Boolean;
@@ -320,7 +320,7 @@ begin
 
             --  Test: tampered message fails
             declare
-               Bad_Msg : constant Ada.Streams.Stream_Element_Array (0 .. 5) :=
+               Bad_Msg : constant System.Storage_Elements.Storage_Array (0 .. 5) :=
                  [Character'Pos ('S'), Character'Pos ('a'),
                   Character'Pos ('m'), Character'Pos ('p'),
                   Character'Pos ('l'), Character'Pos ('e')];
@@ -354,7 +354,7 @@ begin
       PK1, PK2 : P256.Byte_Array_64;
       V1, V2   : Boolean;
       Sig      : P256.Byte_Array_64;
-      Msg      : constant Ada.Streams.Stream_Element_Array (0 .. 3) :=
+      Msg      : constant System.Storage_Elements.Storage_Array (0 .. 3) :=
         [Character'Pos ('t'), Character'Pos ('e'),
          Character'Pos ('s'), Character'Pos ('t')];
       Verify_OK : Boolean;
@@ -508,7 +508,7 @@ begin
       SK  : constant P256.Byte_Array_32 := Hex_To_Bytes_32
         ("C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721");
       V   : Boolean;
-      Msg : constant Ada.Streams.Stream_Element_Array (0 .. 3) :=
+      Msg : constant System.Storage_Elements.Storage_Array (0 .. 3) :=
         [Character'Pos ('t'), Character'Pos ('e'),
          Character'Pos ('s'), Character'Pos ('t')];
    begin

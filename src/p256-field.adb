@@ -274,6 +274,19 @@ package body P256.Field is
       begin
          --  Fold carry into limbs using R256. Always execute fixed
          --  iteration count for constant-time behavior.
+         --
+         --  Convergence proof: the initial Solinas accumulator has coefficients
+         --  (+1, +2, +2, +1, +1, -1, -1, -1, -1) on terms bounded by 2^256,
+         --  so V_0 in [-4*2^256, 7*2^256) and |C_0| <= 6.
+         --  Round 1: V_1 = limbs_0 + C_0*R256, with limbs_0 < 2^256 and
+         --           |C_0*R256| <= 6*2^225 < 2^228. Hence |V_1| < 2^256 + 2^228
+         --           and C_1 in {-1, 0, 1}.
+         --  Round 2: if C_1 = 1, then limbs_1 = V_1 - 2^256 < 2^228, and
+         --           V_2 = limbs_1 + R256 < 2^228 + 2^225 < 2^256, so C_2 = 0.
+         --           Symmetric argument for C_1 = -1.
+         --  Round 3: with C_2 = 0, V_3 = limbs_2, so C_3 = 0 (no-op).
+         --  Three rounds therefore converge to zero carry; the final
+         --  iteration is defensive margin.
          for Round in 1 .. 3 loop
             for I in 0 .. 7 loop
                A (I) := A (I) + Carry * R256 (I);
@@ -475,6 +488,49 @@ package body P256.Field is
    end From_Bytes;
 
    ---------------------------------------------------------------------------
+   --  From_Bytes_Checked — parse and verify canonical (< p) encoding
+   ---------------------------------------------------------------------------
+
+   procedure From_Bytes_Checked
+     (B     : in  Byte_Array_32;
+      R     : out Field_Element;
+      Valid : out Boolean)
+   is
+      Borrow : DLimb := 0;
+   begin
+      --  Parse bytes into R without reduction, so we can check < p.
+      for I in Limb_Index loop
+         declare
+            Base : constant Natural := 28 - Natural (I) * 4;
+            B0 : constant Byte_Offset := Byte_Offset (Base);
+            B1 : constant Byte_Offset := Byte_Offset (Base + 1);
+            B2 : constant Byte_Offset := Byte_Offset (Base + 2);
+            B3 : constant Byte_Offset := Byte_Offset (Base + 3);
+         begin
+            R.L (I) := Limb (B (B0)) * 2 ** 24
+                     or Limb (B (B1)) * 2 ** 16
+                     or Limb (B (B2)) * 2 ** 8
+                     or Limb (B (B3));
+         end;
+      end loop;
+
+      --  Constant-time comparison R < p via limb-wise subtraction.
+      --  If the final borrow = 1, then R < p (canonical).
+      for I in Limb_Index loop
+         declare
+            D : constant DLimb :=
+              DLimb (R.L (I)) - DLimb (Curve_P (I)) - Borrow;
+         begin
+            Borrow := DLimb (Limb_From_DLimb_Hi (D) and 1);
+         end;
+      end loop;
+      Valid := Borrow = 1;
+
+      --  Reduce R regardless so the out-parameter is always canonical.
+      Reduce (R);
+   end From_Bytes_Checked;
+
+   ---------------------------------------------------------------------------
    --  To_Bytes — Field_Element to big-endian 32 bytes
    ---------------------------------------------------------------------------
 
@@ -529,6 +585,23 @@ package body P256.Field is
       return Acc = 0;
    end Is_Zero;
 
+   function Is_Zero_Mask (A : Field_Element) return Limb is
+      Acc : Limb := 0;
+      U   : Interfaces.Unsigned_32;
+   begin
+      for I in Limb_Index loop
+         Acc := Acc or A.L (I);
+      end loop;
+      --  Fold any set bit into bit 0, then invert.
+      U := Interfaces.Unsigned_32 (Acc);
+      U := U or Interfaces.Shift_Right (U, 16);
+      U := U or Interfaces.Shift_Right (U, 8);
+      U := U or Interfaces.Shift_Right (U, 4);
+      U := U or Interfaces.Shift_Right (U, 2);
+      U := U or Interfaces.Shift_Right (U, 1);
+      return 1 - (Limb (U) and 1);
+   end Is_Zero_Mask;
+
    ---------------------------------------------------------------------------
    --  CT_Move — constant-time conditional move
    ---------------------------------------------------------------------------
@@ -538,8 +611,12 @@ package body P256.Field is
       Src    : in     Field_Element;
       Choice : in     Limb)
    is
-      Mask : constant Limb := 0 - Choice;
+      Mask : Limb := 0 - Choice;
    begin
+      --  Inspection_Point forces Mask to be live, preventing the
+      --  compiler from speculatively specializing the loop based on
+      --  Choice (which would reintroduce a secret-dependent branch).
+      pragma Inspection_Point (Mask);
       for I in Limb_Index loop
          Dst.L (I) := Dst.L (I) xor (Mask and (Dst.L (I) xor Src.L (I)));
       end loop;
@@ -553,9 +630,10 @@ package body P256.Field is
      (A, B   : in out Field_Element;
       Choice : in     Limb)
    is
-      Mask : constant Limb := 0 - Choice;
+      Mask : Limb := 0 - Choice;
       T    : Limb;
    begin
+      pragma Inspection_Point (Mask);
       for I in Limb_Index loop
          T := Mask and (A.L (I) xor B.L (I));
          A.L (I) := A.L (I) xor T;

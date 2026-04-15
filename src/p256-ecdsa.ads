@@ -3,13 +3,15 @@
 --  Uses deterministic nonces (RFC 6979) via HMAC-SHA-256.
 --  Message is pre-hashed with SHA-256 before signing.
 
-with Ada.Streams;
+with System.Storage_Elements;
 with Interfaces;
 with SHA256;
 
 package P256.ECDSA is
 
    pragma SPARK_Mode;
+
+   use type System.Storage_Elements.Storage_Offset;
 
    ---------------------------------------------------------------------------
    --  Keypair generation from raw private key
@@ -28,7 +30,7 @@ package P256.ECDSA is
    --  Sign a message (arbitrary length). Internally hashes with SHA-256.
    procedure Sign
      (Sig     :    out Byte_Array_64;
-      Message : in     Ada.Streams.Stream_Element_Array;
+      Message : in     System.Storage_Elements.Storage_Array;
       SK      : in     Byte_Array_32;
       Valid   :    out Boolean)
    with Pre => Message'First >= 0
@@ -51,7 +53,7 @@ package P256.ECDSA is
    procedure Verify
      (Result  :    out Boolean;
       Sig     : in     Byte_Array_64;
-      Message : in     Ada.Streams.Stream_Element_Array;
+      Message : in     System.Storage_Elements.Storage_Array;
       PK      : in     Byte_Array_64)
    with Pre => Message'First >= 0
                and then Message'Last <= SHA256.Max_Data_Length

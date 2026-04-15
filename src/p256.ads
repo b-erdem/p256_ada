@@ -3,14 +3,15 @@
 --  All multi-precision integers are stored as 8 x 32-bit limbs in
 --  little-endian order (limb 0 is least significant).
 
-with Ada.Streams;
+with System.Storage_Elements;
 with Interfaces;
 
 package P256 is
 
    pragma SPARK_Mode;
 
-   use type Ada.Streams.Stream_Element_Offset;
+   use type System.Storage_Elements.Storage_Element;
+   use type System.Storage_Elements.Storage_Offset;
    use type Interfaces.Unsigned_32;
    use type Interfaces.Unsigned_64;
 
@@ -76,14 +77,14 @@ package P256 is
    --  Byte array types
    ---------------------------------------------------------------------------
 
-   subtype Byte is Ada.Streams.Stream_Element;
-   subtype Byte_Offset is Ada.Streams.Stream_Element_Offset;
+   subtype Byte is System.Storage_Elements.Storage_Element;
+   subtype Byte_Offset is System.Storage_Elements.Storage_Offset;
 
    subtype Byte_Array_32 is
-     Ada.Streams.Stream_Element_Array (0 .. 31);
+     System.Storage_Elements.Storage_Array (0 .. 31);
 
    subtype Byte_Array_64 is
-     Ada.Streams.Stream_Element_Array (0 .. 63);
+     System.Storage_Elements.Storage_Array (0 .. 63);
 
    ---------------------------------------------------------------------------
    --  Curve parameters (little-endian limbs)

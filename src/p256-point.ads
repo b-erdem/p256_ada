@@ -45,17 +45,29 @@ package P256.Point is
    ---------------------------------------------------------------------------
 
    --  R = k * P  (constant-time, fixed 4-bit window)
+   --
+   --  Preconditions (caller must ensure):
+   --    * P is a valid affine point on the curve (caller should verify
+   --      with Is_On_Curve or by deserializing via Point.From_Bytes with
+   --      Valid = True before calling).
+   --    * K is a reduced scalar in [0, n).
+   --  Timing is independent of K; no secret-dependent branches.
    procedure Scalar_Mult
      (K : in Scalar_Value;
       P : in Affine_Point;
       R : out Jacobian_Point);
 
    --  R = k * G  (base point multiplication)
+   --  Precondition: K is a reduced scalar in [0, n). The base point G
+   --  is a compile-time constant and trivially on the curve.
    procedure Base_Mult
      (K : in Scalar_Value;
       R : out Jacobian_Point);
 
    --  R = u1*G + u2*Q  (used in ECDSA verify)
+   --  Precondition: Q must be a valid on-curve affine point; U1 and U2
+   --  must be reduced scalars in [0, n). Not required to be constant-
+   --  time (operates on public verification inputs).
    procedure Double_Mult
      (U1 : in Scalar_Value;
       U2 : in Scalar_Value;

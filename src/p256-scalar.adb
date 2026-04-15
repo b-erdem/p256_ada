@@ -4,6 +4,8 @@ package body P256.Scalar is
 
    pragma SPARK_Mode;
 
+   use type Interfaces.Unsigned_32;
+
    function W (V : Limb) return DLimb is (DLimb (V));
 
    ---------------------------------------------------------------------------
@@ -269,6 +271,9 @@ package body P256.Scalar is
                      or Limb (B (B3));
          end;
       end loop;
+      --  Ensure result is in [0, n) for correct Equal/Is_Zero behavior.
+      --  Raw 256-bit input is in [0, 2^256) < 2*n, so one Reduce suffices.
+      Reduce (R);
    end From_Bytes;
 
    procedure To_Bytes (A : in Scalar_Val; B : out Byte_Array_32) is
@@ -318,15 +323,30 @@ package body P256.Scalar is
       return Diff = 0;
    end Equal;
 
-   function Is_Valid_Key (A : Scalar_Val) return Boolean is
+   --  Core computation, returns (Nonzero_Mask, Less_Than_N_Mask) as Limbs.
+   procedure Compute_Valid_Masks
+     (A          : in  Scalar_Val;
+      Nonzero    : out Limb;
+      Less_Than_N : out Limb)
+   is
       Acc    : Limb := 0;
       Borrow : DLimb := 0;
    begin
-      --  Check non-zero (constant-time)
       for I in Limb_Index loop
          Acc := Acc or A.L (I);
       end loop;
-      --  Check < n (constant-time subtraction)
+      --  Non-zero mask: OR-shift cascade to fold Acc into a single bit
+      declare
+         U : Interfaces.Unsigned_32 := Interfaces.Unsigned_32 (Acc);
+      begin
+         U := U or Interfaces.Shift_Right (U, 16);
+         U := U or Interfaces.Shift_Right (U, 8);
+         U := U or Interfaces.Shift_Right (U, 4);
+         U := U or Interfaces.Shift_Right (U, 2);
+         U := U or Interfaces.Shift_Right (U, 1);
+         Nonzero := Limb (U and 1);
+      end;
+      --  A - n: if borrow out = 1 then A < n
       for I in Limb_Index loop
          declare
             D : constant DLimb := W (A.L (I)) - W (Curve_N (I)) - Borrow;
@@ -334,8 +354,22 @@ package body P256.Scalar is
             Borrow := DLimb (Limb_From_DLimb_Hi (D) and 1);
          end;
       end loop;
-      --  Valid if non-zero AND < n (Borrow = 1 means A < n)
-      return Acc /= 0 and then Borrow = 1;
+      Less_Than_N := Limb (Borrow and 1);
+   end Compute_Valid_Masks;
+
+   function Is_Valid_Key (A : Scalar_Val) return Boolean is
+      Nonzero, Less_Than_N : Limb;
+   begin
+      Compute_Valid_Masks (A, Nonzero, Less_Than_N);
+      --  Non-short-circuit AND on masks: both must be 1 for validity.
+      return (Nonzero and Less_Than_N) = 1;
    end Is_Valid_Key;
+
+   function Is_Valid_Key_Mask (A : Scalar_Val) return Limb is
+      Nonzero, Less_Than_N : Limb;
+   begin
+      Compute_Valid_Masks (A, Nonzero, Less_Than_N);
+      return Nonzero and Less_Than_N;
+   end Is_Valid_Key_Mask;
 
 end P256.Scalar;

@@ -40,6 +40,11 @@ package P256.Scalar is
    --  Check if scalar is in valid range [1, n-1]
    function Is_Valid_Key (A : Scalar_Val) return Boolean;
 
+   --  Constant-time variant returning a Limb mask (1 if valid, 0 otherwise).
+   --  Unlike Is_Valid_Key, the return value does not introduce a branch
+   --  when consumed by other constant-time code.
+   function Is_Valid_Key_Mask (A : Scalar_Val) return Limb;
+
    ---------------------------------------------------------------------------
    --  Reduction
    ---------------------------------------------------------------------------

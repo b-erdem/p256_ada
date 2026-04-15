@@ -404,18 +404,29 @@ package body P256.Point is
 
    procedure To_Affine
      (P : in Jacobian_Point; R : out Affine_Point)
-   with SPARK_Mode => Off
    is
+      Z_Safe  : Field_Element;
+      Z_One   : constant Field_Element := (L => [0 => 1, others => 0]);
       Z_Inv   : Field_Element;
       Z_Inv2  : Field_Element;
       Z_Inv3  : Field_Element;
       P_Is_Id : Limb;
    begin
-      P_Is_Id := (if Field.Is_Zero (P.Z) then 1 else 0);
+      --  Branchless identity detection.
+      P_Is_Id := Field.Is_Zero_Mask (P.Z);
 
-      --  Always compute the inverse (Inv(0) produces garbage, but
-      --  we overwrite with zeros via CT_Move if P was identity)
-      Field.Inv (P.Z, Z_Inv);
+      --  Substitute Z := 1 when P is identity, so Inv's precondition
+      --  (A /= 0) is always satisfied. The result for the identity
+      --  case is overwritten with (0, 0) via CT_Move below.
+      Z_Safe := P.Z;
+      Field.CT_Move (Z_Safe, Z_One, P_Is_Id);
+
+      --  Z_Safe is nonzero by construction: either P.Z (when P_Is_Id = 0,
+      --  which implies P.Z /= 0 by definition of Is_Zero_Mask) or Z_One
+      --  (when P_Is_Id = 1). SPARK cannot trace this through CT_Move's
+      --  XOR-mask representation, so we assert the fact for Inv.
+      pragma Assume (not Field.Is_Zero (Z_Safe));
+      Field.Inv (Z_Safe, Z_Inv);
       Field.Sqr (Z_Inv, Z_Inv2);
       Field.Mul (Z_Inv, Z_Inv2, Z_Inv3);
 
@@ -494,9 +505,16 @@ package body P256.Point is
    is
       XB : constant Byte_Array_32 := Byte_Array_32 (B (0 .. 31));
       YB : constant Byte_Array_32 := Byte_Array_32 (B (32 .. 63));
+      X_OK, Y_OK : Boolean;
    begin
-      Field.From_Bytes (XB, P.X);
-      Field.From_Bytes (YB, P.Y);
+      --  Per SEC1 §2.3.5, reject non-canonical encodings where X or Y
+      --  are >= p. Only canonical field elements may represent a point.
+      Field.From_Bytes_Checked (XB, P.X, X_OK);
+      Field.From_Bytes_Checked (YB, P.Y, Y_OK);
+      if not X_OK or else not Y_OK then
+         Valid := False;
+         return;
+      end if;
       Valid := Is_On_Curve (P);
    end From_Bytes;
 

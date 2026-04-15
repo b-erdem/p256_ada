@@ -40,6 +40,16 @@ package P256.Field is
    procedure From_Bytes (B : in Byte_Array_32; R : out Field_Element);
    procedure To_Bytes (A : in Field_Element; B : out Byte_Array_32);
 
+   --  Parse 32 bytes and report whether the encoded integer was already
+   --  in canonical form (i.e., < p). When Valid = False, R still holds
+   --  the reduced value but the encoding was non-canonical and the
+   --  caller should reject it (e.g., for public-key point deserialization
+   --  per SEC1 §2.3.5).
+   procedure From_Bytes_Checked
+     (B     : in  Byte_Array_32;
+      R     : out Field_Element;
+      Valid : out Boolean);
+
    ---------------------------------------------------------------------------
    --  Comparison
    ---------------------------------------------------------------------------
@@ -49,6 +59,11 @@ package P256.Field is
 
    --  Is zero (constant-time)
    function Is_Zero (A : Field_Element) return Boolean;
+
+   --  Constant-time Is_Zero returning a Limb mask (1 if zero, 0 otherwise).
+   --  Unlike Is_Zero, this does not introduce a branch in callers.
+   function Is_Zero_Mask (A : Field_Element) return Limb
+     with Post => Is_Zero_Mask'Result <= 1;
 
    ---------------------------------------------------------------------------
    --  Constant-time conditional operations

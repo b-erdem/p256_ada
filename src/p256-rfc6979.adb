@@ -66,12 +66,20 @@ package body P256.RFC6979 is
 
    procedure Next_K
      (State : in out DRBG_State;
-      K     : out Scalar_Value)
+      K     : out Scalar_Value;
+      Ok    : out Boolean)
    is
-      Digest    : HMAC_SHA256.HMAC_Digest;
-      Candidate : Scalar_Value;
+      --  Fixed iteration count for constant-time behavior.
+      --  For P-256, probability of a single candidate being invalid is
+      --  about 2^-32 (since n is close to 2^256), so 4 attempts fail
+      --  with probability ~2^-128, which is negligible.
+      Max_Attempts : constant := 4;
+      Digest       : HMAC_SHA256.HMAC_Digest;
+      Candidate    : Scalar_Value;
+      Found        : Limb := 0;
    begin
-      loop
+      K := Scalar_Zero;
+      for Attempt in 1 .. Max_Attempts loop
          --  V = HMAC(K, V)
          HMAC_SHA256.Compute
            (Key     => State.K_Mac,
@@ -82,12 +90,21 @@ package body P256.RFC6979 is
          --  T = V (for SHA-256 with P-256, one block suffices)
          Scalar.From_Bytes (Byte_Array_32 (State.V), Candidate);
 
-         if Scalar.Is_Valid_Key (Candidate) then
-            K := Candidate;
-            return;
-         end if;
+         --  Constant-time: commit Candidate into K iff it is valid
+         --  AND we have not already committed a previous candidate.
+         declare
+            Valid_M : constant Limb := Scalar.Is_Valid_Key_Mask (Candidate);
+            Commit  : constant Limb := Valid_M and (1 - Found);
+            Mask    : constant Limb := 0 - Commit;
+         begin
+            for I in Limb_Index loop
+               K.L (I) :=
+                 K.L (I) xor (Mask and (K.L (I) xor Candidate.L (I)));
+            end loop;
+            Found := Found or Commit;
+         end;
 
-         --  Update K and V for retry
+         --  Always run the retry update so total work is fixed.
          declare
             Buf_33 : SEA (0 .. 32) := [others => 0];
          begin
@@ -106,6 +123,8 @@ package body P256.RFC6979 is
             Digest  => Digest);
          State.V := SEA (Digest);
       end loop;
+
+      Ok := Found = 1;
    end Next_K;
 
    ---------------------------------------------------------------------------
@@ -134,6 +153,17 @@ package body P256.RFC6979 is
    end Update;
 
    ---------------------------------------------------------------------------
+   --  Wipe — zeroize DRBG state
+   ---------------------------------------------------------------------------
+
+   procedure Wipe (State : in out DRBG_State) is
+   begin
+      State.V     := [others => 0];
+      State.K_Mac := [others => 0];
+      pragma Inspection_Point (State);
+   end Wipe;
+
+   ---------------------------------------------------------------------------
    --  Generate_K — legacy one-shot interface
    --  Applies bits2octets: reduces hash mod n before feeding to DRBG.
    ---------------------------------------------------------------------------
@@ -146,13 +176,21 @@ package body P256.RFC6979 is
       H_Sc         : Scalar_Value;
       Hash_Reduced : Byte_Array_32;
       St           : DRBG_State;
+      Ok           : Boolean;
    begin
       Scalar.From_Bytes (Hash, H_Sc);
       Scalar.Reduce (H_Sc);
       Scalar.To_Bytes (H_Sc, Hash_Reduced);
 
       Initialize (St, Private_Key, Hash_Reduced);
-      Next_K (St, K);
+      Next_K (St, K, Ok);
+      --  Ok is effectively always True for P-256.
+      if not Ok then
+         K := Scalar_Zero;
+      end if;
+      --  Zeroize sensitive local state.
+      H_Sc := Scalar_Zero;
+      St   := (V => [others => 0], K_Mac => [others => 0]);
    end Generate_K;
 
 end P256.RFC6979;

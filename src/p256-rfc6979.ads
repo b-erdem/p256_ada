@@ -4,7 +4,7 @@
 --  Produces a deterministic k in [1, n-1] given a private key and
 --  message hash.
 
-with Ada.Streams;
+with System.Storage_Elements;
 
 package P256.RFC6979 is
 
@@ -20,15 +20,22 @@ package P256.RFC6979 is
       Hash_Reduced : in Byte_Array_32);
 
    --  Generate the next k candidate from the DRBG state.
+   --  Runs a fixed bounded number of HMAC iterations (constant-time).
+   --  On success, Ok = True and K holds a valid scalar in [1, n-1].
+   --  On failure (astronomically unlikely for P-256), Ok = False.
    procedure Next_K
      (State : in out DRBG_State;
-      K     : out Scalar_Value);
+      K     : out Scalar_Value;
+      Ok    : out Boolean);
 
    --  Update DRBG state per RFC 6979 step h.3 (K = HMAC(K, V||0x00),
    --  V = HMAC(K, V)). Call before Next_K when retrying after the
    --  application rejects a valid-range k (e.g., r=0 or s=0).
    procedure Update
      (State : in out DRBG_State);
+
+   --  Zeroize DRBG state (defense-in-depth secret wiping).
+   procedure Wipe (State : in out DRBG_State);
 
    --  Legacy one-shot interface: initialize and return the first valid k.
    procedure Generate_K
@@ -38,11 +45,11 @@ package P256.RFC6979 is
 
 private
 
-   subtype SEA is Ada.Streams.Stream_Element_Array;
+   subtype SEA is System.Storage_Elements.Storage_Array;
 
    type DRBG_State is record
-      V     : Ada.Streams.Stream_Element_Array (0 .. 31);
-      K_Mac : Ada.Streams.Stream_Element_Array (0 .. 31);
+      V     : System.Storage_Elements.Storage_Array (0 .. 31);
+      K_Mac : System.Storage_Elements.Storage_Array (0 .. 31);
    end record;
 
 end P256.RFC6979;
