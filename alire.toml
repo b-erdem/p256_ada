@@ -9,7 +9,13 @@ licenses = "Apache-2.0"
 tags = ["p256", "ecdsa", "es256", "cryptography", "spark", "nist", "secp256r1"]
 
 [[depends-on]]
-hmac_ada = "*"
+hmac_ada = "~0.1.0"
 
+# DEV ONLY: Remove this pin before publishing to the Alire community
+# index. Requires hmac_ada 0.1.0 to be published first.
 [[pins]]
 hmac_ada = { path = "../hmac_ada" }
+
+# To run SPARK flow analysis:
+#   alr with gnatprove
+#   alr exec -- gnatprove -P p256_ada.gpr -j0 --mode=flow

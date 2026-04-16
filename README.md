@@ -116,6 +116,39 @@ See source comments for the full list of `SPARK_Mode(Off)` bodies.
 
 - **hmac_ada** -- HMAC-SHA-256 and SHA-256 implementation (pinned as sibling project)
 
+## Security Considerations
+
+Read [SECURITY.md](SECURITY.md) for the vulnerability-reporting policy
+and the full scope of security claims. Key points for callers:
+
+- **Validate public keys before `Verify` / `Verify_Prehash`.** The
+  verify procedures assume the caller has already confirmed that the
+  public key decodes to a point on the curve, is not the point at
+  infinity, and lies in the prime-order subgroup. Invalid public keys
+  must be rejected by the application layer; `p256_ada` does not
+  currently expose a standalone public-key validator. Passing an
+  unvalidated public key is a correctness bug, not a defence-in-depth
+  issue: verification results against an off-curve point are
+  meaningless.
+- **Use `Sign_Prehash` with a 32-byte SHA-256 digest.** The input to
+  signing is the hash of the message, not the message itself; the
+  library does not hash the message for you at the `Sign_Prehash`
+  entry point.
+- **Nonces are deterministic (RFC 6979).** You do not need to supply
+  randomness to `Sign` / `Sign_Prehash`. Do not log the derived nonce
+  or any intermediate signing state.
+- **Low-S normalisation is enforced.** Signatures are emitted with
+  `s <= n/2` to resist malleability.
+- **Constant-time posture is validated by code review, not by formal
+  constant-time tooling.** The implementation avoids secret-dependent
+  branches and uses XOR-based selection throughout, but timing on a
+  given ISA is a function of the compiler. Keep the crate compiled at
+  a consistent optimisation level across builds where timing matters.
+- **Stack-resident secret material is scrubbed** at function exit
+  (with `pragma Inspection_Point` to stop dead-store elimination).
+  Caller-side copies of private keys and nonces are the caller's
+  responsibility.
+
 ## License
 
-Apache-2.0
+Apache-2.0 -- see [LICENSE](LICENSE).

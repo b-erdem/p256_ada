@@ -1,0 +1,84 @@
+# CI gate for the P-256 crypto crate.
+# Runs build, tests, and GNATprove flow analysis on every push/PR.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-test-prove:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: p256_ada
+
+      # p256_ada depends on hmac_ada via a sibling Alire path pin; check
+      # that repo out next to ours so `alr build` can resolve it without
+      # needing the Alire community index to have published hmac_ada yet.
+      - name: Check out hmac_ada (sibling dep)
+        uses: actions/checkout@v4
+        with:
+          repository: b-erdem/hmac_ada
+          ref: main
+          path: hmac_ada
+
+      - name: Install Alire
+        uses: alire-project/setup-alire@v3
+
+      - name: Build library
+        working-directory: p256_ada
+        run: alr build
+
+      - name: Build tests
+        working-directory: p256_ada
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            SDK_LIB="$(xcrun --show-sdk-path)/usr/lib"
+            alr exec -- gprbuild -P test_p256.gpr -p -XSDK=macos -XSDK_LIB="$SDK_LIB"
+          else
+            alr exec -- gprbuild -P test_p256.gpr -p -XSDK=none
+          fi
+
+      - name: Run tests
+        working-directory: p256_ada
+        run: ./bin/test_p256
+
+      - name: Install gnatprove
+        working-directory: p256_ada
+        run: alr with gnatprove
+
+      - name: Run SPARK proof (flow analysis)
+        working-directory: p256_ada
+        # p256_ada uses SPARK flow analysis rather than full proof because
+        # scalar multiplication and field arithmetic bodies are outside
+        # the SPARK subset. See README "SPARK Analysis Boundary" for the
+        # rationale.
+        run: alr exec -- gnatprove -P p256_ada.gpr -j0 --mode=flow
+
+      - name: Verify proof results
+        working-directory: p256_ada
+        shell: bash
+        run: |
+          TOTAL_LINE=$(grep "^Total " obj/gnatprove/gnatprove.out || true)
+          echo "$TOTAL_LINE"
+          if [ -z "$TOTAL_LINE" ]; then
+            echo "ERROR: gnatprove produced no Total summary line."
+            cat obj/gnatprove/gnatprove.out
+            exit 1
+          fi
+          UNPROVED=$(echo "$TOTAL_LINE" | awk '{print $NF}')
+          if [ "$UNPROVED" != "." ] && [ "$UNPROVED" != "0" ]; then
+            echo "ERROR: Found unproved checks: $UNPROVED"
+            cat obj/gnatprove/gnatprove.out
+            exit 1
+          fi
+          echo "All SPARK flow checks clean."
