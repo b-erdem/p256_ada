@@ -137,6 +137,7 @@ package body P256.ECDSA is
          end loop;
          P256.Scalar.Inv (K_Safe, K_Inv);
          K_Safe := Scalar_Zero;
+         pragma Inspection_Point (K_Safe);
       end;
 
       P256.Scalar.Mul (R_Sc, D, Tmp);

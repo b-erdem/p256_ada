@@ -366,6 +366,21 @@ package body P256.Point is
             R := Tmp_Pt;
          end;
       end loop;
+
+      --  Defense-in-depth: wipe stack-resident intermediates. These may
+      --  contain values derived from the secret scalar via the table
+      --  chain and per-nibble selection. Inspection_Point prevents the
+      --  optimizer from eliminating these stores as dead writes.
+      for I in Table'Range loop
+         Table (I) := Identity;
+      end loop;
+      P_Jac    := Identity;
+      Selected := Identity;
+      Nibble   := 0;
+      pragma Inspection_Point (Table);
+      pragma Inspection_Point (P_Jac);
+      pragma Inspection_Point (Selected);
+      pragma Inspection_Point (Nibble);
    end Scalar_Mult;
 
    ---------------------------------------------------------------------------
