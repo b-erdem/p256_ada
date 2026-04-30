@@ -19,7 +19,7 @@ Constant-time implementation of elliptic curve operations and ECDSA signing/veri
 
 - [Alire](https://alire.ada.dev/) package manager
 - GNAT toolchain (installed via Alire)
-- [hmac_ada](https://github.com/b-erdem/hmac_ada) sibling checkout at `../hmac_ada`
+- `hmac_ada ~0.2.0` (resolved automatically from the Alire community index)
 
 ### Build and Test
 
@@ -41,12 +41,17 @@ alr exec -- gprbuild -P test_p256.gpr -XSDK=none -p -f
 
 ### SPARK Proof
 
+A nested `prove/` crate pulls in `gnatprove` and pins this crate, so you
+don't have to install gnatprove globally:
+
 ```bash
+cd prove
+
 # Flow analysis only (~5 seconds):
-gnatprove -P p256_ada.gpr --mode=flow -j0
+alr exec -- gnatprove -P ../p256_ada.gpr --mode=flow -j0
 
 # Full proof (~30 seconds):
-gnatprove -P p256_ada.gpr --level=2 --prover=cvc5,z3 -j0 --timeout=30
+alr exec -- gnatprove -P ../p256_ada.gpr --level=2 --prover=cvc5,z3 -j0 --timeout=30
 ```
 
 ## API
@@ -99,6 +104,8 @@ src/
   p256-ecdsa.ads/adb   -- ECDSA sign/verify
 test/
   test_p256.adb        -- 36 tests
+prove/
+  alire.toml           -- nested crate pinning gnatprove
 ```
 
 ## SPARK Analysis Boundary
@@ -114,7 +121,7 @@ See source comments for the full list of `SPARK_Mode(Off)` bodies.
 
 ## Dependencies
 
-- **hmac_ada** -- HMAC-SHA-256 and SHA-256 implementation (pinned as sibling project)
+- **hmac_ada** -- HMAC-SHA-256 and SHA-256 implementation (resolved from the Alire community index)
 
 ## Security Considerations
 

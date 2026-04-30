@@ -1,0 +1,22 @@
+name = "p256_ada_prove"
+description = "SPARK proof harness for p256_ada (nested crate)"
+version = "0.0.0"
+
+authors = ["Baris Erdem"]
+maintainers = ["Baris Erdem <baris@erdem.dev>"]
+licenses = "Apache-2.0"
+
+# Nested testing crate per the Alire catalog spec:
+# https://github.com/alire-project/alire/blob/master/doc/catalog-format-spec.md#using-pins-for-crate-testing
+#
+# Run flow analysis:
+#   alr exec -- gnatprove -P ../p256_ada.gpr -j0 --mode=flow
+# Run full proof:
+#   alr exec -- gnatprove -P ../p256_ada.gpr --level=2 --prover=cvc5,z3 -j0 --timeout=30
+
+[[depends-on]]
+p256_ada = "*"
+gnatprove = "any"
+
+[[pins]]
+p256_ada = { path = ".." }

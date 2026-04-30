@@ -1,4 +1,4 @@
-with "../hmac_ada/hmac_ada.gpr";
+with "hmac_ada.gpr";
 
 library project P256_Ada is
 
