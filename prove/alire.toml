@@ -3,7 +3,7 @@ description = "SPARK proof harness for p256_ada (nested crate)"
 version = "0.0.0"
 
 authors = ["Baris Erdem"]
-maintainers = ["Baris Erdem <baris@erdem.dev>"]
+maintainers = ["Baris Erdem <brserdem@proton.me>"]
 licenses = "Apache-2.0"
 
 # Nested testing crate per the Alire catalog spec:

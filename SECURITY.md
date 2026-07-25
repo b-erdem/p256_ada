@@ -12,7 +12,7 @@ Only the latest released minor version receives security fixes.
 ## Reporting a Vulnerability
 
 Please report suspected security issues privately by emailing
-**baris@erdem.dev** with `[p256_ada security]` in the subject line.
+**brserdem@proton.me** with `[p256_ada security]` in the subject line.
 
 If possible, include:
 - a clear description of the issue,
