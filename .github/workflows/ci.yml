@@ -17,28 +17,16 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: p256_ada
-
-      # p256_ada depends on hmac_ada via a sibling Alire path pin; check
-      # that repo out next to ours so `alr build` can resolve it without
-      # needing the Alire community index to have published hmac_ada yet.
-      - name: Check out hmac_ada (sibling dep)
-        uses: actions/checkout@v4
-        with:
-          repository: b-erdem/hmac_ada
-          ref: main
-          path: hmac_ada
 
       - name: Install Alire
-        uses: alire-project/setup-alire@v3
+        uses: alire-project/setup-alire@v4
+        with:
+          version: '2.1.1'
 
       - name: Build library
-        working-directory: p256_ada
         run: alr build
 
       - name: Build tests
-        working-directory: p256_ada
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then
@@ -49,23 +37,17 @@ jobs:
           fi
 
       - name: Run tests
-        working-directory: p256_ada
         run: ./bin/test_p256
 
-      - name: Install gnatprove
-        working-directory: p256_ada
-        run: alr with gnatprove
-
       - name: Run SPARK proof (flow analysis)
-        working-directory: p256_ada
         # p256_ada uses SPARK flow analysis rather than full proof because
         # scalar multiplication and field arithmetic bodies are outside
         # the SPARK subset. See README "SPARK Analysis Boundary" for the
         # rationale.
-        run: alr exec -- gnatprove -P p256_ada.gpr -j0 --mode=flow
+        working-directory: prove
+        run: alr exec -- gnatprove -P ../p256_ada.gpr -j0 --mode=flow --checks-as-errors=on
 
       - name: Verify proof results
-        working-directory: p256_ada
         shell: bash
         run: |
           TOTAL_LINE=$(grep "^Total " obj/gnatprove/gnatprove.out || true)
